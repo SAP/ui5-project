@@ -301,6 +301,27 @@ test("getDependencies: No name provided", (t) => {
 		"ProjectGraph#getDependencies got called with correct arguments");
 });
 
+test("getResolvedFrameworkInfo", (t) => {
+	const getResolvedFrameworkInfoStub = sinon.stub().returns({name: "SAPUI5", version: "1.136.0"});
+	const projectBuildContext = new ProjectBuildContext({
+		buildContext: {
+			getGraph: () => {
+				return {
+					getResolvedFrameworkInfo: getResolvedFrameworkInfoStub
+				};
+			}
+		},
+		project: {
+			getName: () => "project",
+			getType: () => "type",
+		}
+	});
+
+	t.deepEqual(projectBuildContext.getResolvedFrameworkInfo(), {name: "SAPUI5", version: "1.136.0"},
+		"Returned correct value");
+	t.is(getResolvedFrameworkInfoStub.callCount, 1, "ProjectGraph#getResolvedFrameworkInfo got called once");
+});
+
 test("getTaskUtil", (t) => {
 	const projectBuildContext = new ProjectBuildContext({
 		buildContext: {},

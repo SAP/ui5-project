@@ -1390,3 +1390,146 @@ test("Seal/isSealed", async (t) => {
 	const extension = graph.getExtension("extension.b");
 	t.is(extension, undefined, "extension.b should not be added");
 });
+
+// ─── setFrameworkResolution / getResolvedFrameworkInfo ───────────────────────
+
+test("setFrameworkResolution: stores resolution and getResolvedFrameworkInfo returns it", async (t) => {
+	const {ProjectGraph} = t.context;
+	const graph = new ProjectGraph({rootProjectName: "application.a"});
+	const project = await createProject("application.a");
+	graph.addProject(project);
+
+	graph.setFrameworkResolution({name: "OpenUI5", version: "1.136.0", workspaceProjectNames: []});
+	graph.seal();
+
+	const info = graph.getResolvedFrameworkInfo();
+	t.is(info.name, "OpenUI5", "Correct framework name");
+	t.is(info.version, "1.136.0", "Correct framework version");
+});
+
+test("setFrameworkResolution: rejects unknown framework name", (t) => {
+	const {ProjectGraph} = t.context;
+	const graph = new ProjectGraph({rootProjectName: "application.a"});
+
+	t.throws(() => {
+		graph.setFrameworkResolution({name: "UnknownFW", version: "1.0.0"});
+	}, {
+		instanceOf: TypeError,
+		message: `Unknown framework name "UnknownFW"`
+	}, "Throws with correct error message");
+});
+
+test("setFrameworkResolution: rejects non-string version", (t) => {
+	const {ProjectGraph} = t.context;
+	const graph = new ProjectGraph({rootProjectName: "application.a"});
+
+	t.throws(() => {
+		graph.setFrameworkResolution({name: "OpenUI5", version: 42});
+	}, {
+		instanceOf: TypeError,
+		message: "Framework version must be a string or undefined"
+	}, "Throws with correct error message");
+});
+
+test("setFrameworkResolution: accepts undefined version", (t) => {
+	const {ProjectGraph} = t.context;
+	const graph = new ProjectGraph({rootProjectName: "application.a"});
+
+	t.notThrows(() => {
+		graph.setFrameworkResolution({name: "SAPUI5", version: undefined});
+	});
+});
+
+test("setFrameworkResolution: throws on sealed graph", async (t) => {
+	const {ProjectGraph} = t.context;
+	const graph = new ProjectGraph({rootProjectName: "application.a"});
+	graph.addProject(await createProject("application.a"));
+	graph.seal();
+
+	t.throws(() => {
+		graph.setFrameworkResolution({name: "OpenUI5", version: "1.136.0"});
+	}, {
+		message: "Project graph with root node application.a has been sealed and is read-only"
+	});
+});
+
+test("setFrameworkResolution: later mutation of workspaceProjectNames has no effect", async (t) => {
+	const {ProjectGraph} = t.context;
+	const graph = new ProjectGraph({rootProjectName: "application.a"});
+	graph.addProject(await createProject("application.a"));
+	const workspaceProjectNames = [];
+	graph.setFrameworkResolution({name: "SAPUI5", version: "1.136.0", workspaceProjectNames});
+	workspaceProjectNames.push("application.a");
+
+	t.deepEqual(graph._frameworkResolution.workspaceProjectNames, new Set(),
+		"Stored workspace project names are a copy of the input");
+});
+
+test("getResolvedFrameworkInfo: ignores unresolved optional framework dependency", async (t) => {
+	const {ProjectGraph} = t.context;
+	const graph = new ProjectGraph({rootProjectName: "application.a"});
+	graph.addProject(await createProject("application.a"));
+	const optionalProject = await createProject("sap.ushell");
+	t.context.sinon.stub(optionalProject, "isFrameworkProject").returns(true);
+	t.context.sinon.stub(optionalProject, "getId").returns("@sapui5/sap.ushell");
+	graph.addProject(optionalProject);
+	graph.declareOptionalDependency("application.a", "sap.ushell");
+	await graph.resolveOptionalDependencies();
+	graph.seal();
+
+	t.deepEqual(graph.getResolvedFrameworkInfo(), {name: "", version: ""});
+});
+
+test("getResolvedFrameworkInfo: returns detached copy (mutations do not affect subsequent calls)", async (t) => {
+	const {ProjectGraph} = t.context;
+	const graph = new ProjectGraph({rootProjectName: "application.a"});
+	const project = await createProject("application.a");
+	graph.addProject(project);
+	graph.setFrameworkResolution({name: "OpenUI5", version: "1.136.0"});
+	graph.seal();
+
+	const info1 = graph.getResolvedFrameworkInfo();
+	info1.name = "MUTATED";
+	const info2 = graph.getResolvedFrameworkInfo();
+	t.is(info2.name, "OpenUI5", "Mutation of returned object does not corrupt memoized value");
+});
+
+test("getResolvedFrameworkInfo: memoized — resolveFrameworkInfo called once after seal", async (t) => {
+	const resolveFrameworkInfoStub = t.context.sinon.stub().returns({name: "OpenUI5", version: "1.0.0"});
+
+	const ProjectGraphMocked = await esmock.p("../../../lib/graph/ProjectGraph.js", {
+		"../../../lib/graph/helpers/resolveFrameworkInfo.js": {default: resolveFrameworkInfoStub},
+		"@ui5/logger": {getLogger: t.context.sinon.stub().returns(t.context.log)}
+	});
+	const graph = new ProjectGraphMocked({rootProjectName: "application.a"});
+	const project = await createProject("application.a");
+	graph.addProject(project);
+	graph.seal();
+
+	graph.getResolvedFrameworkInfo();
+	graph.getResolvedFrameworkInfo();
+	graph.getResolvedFrameworkInfo();
+
+	t.is(resolveFrameworkInfoStub.callCount, 1, "resolveFrameworkInfo called exactly once after seal");
+	esmock.purge(ProjectGraphMocked);
+});
+
+test("getResolvedFrameworkInfo: pre-seal calls re-derive each time", async (t) => {
+	const resolveFrameworkInfoStub = t.context.sinon.stub().returns({name: "OpenUI5", version: "1.0.0"});
+
+	const ProjectGraphMocked = await esmock.p("../../../lib/graph/ProjectGraph.js", {
+		"../../../lib/graph/helpers/resolveFrameworkInfo.js": {default: resolveFrameworkInfoStub},
+		"@ui5/logger": {getLogger: t.context.sinon.stub().returns(t.context.log)}
+	});
+	const graph = new ProjectGraphMocked({rootProjectName: "application.a"});
+	const project = await createProject("application.a");
+	graph.addProject(project);
+
+	// Three pre-seal calls — each must re-derive
+	graph.getResolvedFrameworkInfo();
+	graph.getResolvedFrameworkInfo();
+	graph.getResolvedFrameworkInfo();
+
+	t.is(resolveFrameworkInfoStub.callCount, 3, "resolveFrameworkInfo called on every pre-seal call");
+	esmock.purge(ProjectGraphMocked);
+});
