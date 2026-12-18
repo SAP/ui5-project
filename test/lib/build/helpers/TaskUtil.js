@@ -240,6 +240,21 @@ test("getDependencies: Default name", (t) => {
 	t.is(res, "Pony farm!", "Correct result");
 });
 
+test("getResolvedFrameworkInfo", (t) => {
+	const getResolvedFrameworkInfoStub = sinon.stub().returns({name: "OpenUI5", version: "1.136.0"});
+	const taskUtil = new TaskUtil({
+		projectBuildContext: {
+			getResolvedFrameworkInfo: getResolvedFrameworkInfoStub
+		}
+	});
+
+	const result = taskUtil.getResolvedFrameworkInfo();
+
+	t.is(getResolvedFrameworkInfoStub.callCount, 1,
+		"ProjectBuildContext#getResolvedFrameworkInfo got called once");
+	t.deepEqual(result, {name: "OpenUI5", version: "1.136.0"}, "Correct framework info returned");
+});
+
 test("resourceFactory", (t) => {
 	const {resourceFactory} = new TaskUtil({
 		projectBuildContext: {}

@@ -32,7 +32,13 @@ test.beforeEach(async (t) => {
 		getLogger: sinon.stub().returns(t.context.log)
 	};
 
-	t.context.Openui5ResolverStub = sinon.stub();
+	t.context.Openui5ResolverInstallStub = sinon.stub();
+	t.context.Openui5ResolverStub = sinon.stub().callsFake(() => {
+		return {
+			install: t.context.Openui5ResolverInstallStub
+		};
+	});
+	t.context.Openui5ResolverStub.resolveVersion = sinon.stub();
 
 	t.context.Sapui5ResolverStub = sinon.stub();
 	t.context.Sapui5ResolverInstallStub = sinon.stub();
@@ -64,6 +70,7 @@ test.beforeEach(async (t) => {
 
 	t.context.ui5Framework = await esmock.p("../../../../lib/graph/helpers/ui5Framework.js", {
 		"@ui5/logger": ui5Logger,
+		"../../../../lib/ui5Framework/Openui5Resolver.js": t.context.Openui5ResolverStub,
 		"../../../../lib/ui5Framework/Sapui5Resolver.js": t.context.Sapui5ResolverStub,
 		"../../../../lib/ui5Framework/Sapui5MavenSnapshotResolver.js": t.context.Sapui5MavenSnapshotResolverStub,
 		"../../../../lib/config/Configuration.js": t.context.ConfigurationStub,
@@ -122,6 +129,7 @@ test.serial("enrichProjectGraph", async (t) => {
 	const provider = new DependencyTreeProvider({dependencyTree});
 	const projectGraph = await projectGraphBuilder(provider);
 
+	const setFrameworkResolutionSpy = t.context.sinon.spy(projectGraph, "setFrameworkResolution");
 	await ui5Framework.enrichProjectGraph(projectGraph);
 
 	t.is(getFrameworkLibrariesFromGraphStub.callCount, 1, "getFrameworkLibrariesFromGraph should be called once");
@@ -168,6 +176,10 @@ test.serial("enrichProjectGraph", async (t) => {
 	t.deepEqual(callbackCalls, [
 		"application.a"
 	], "Traversed graph in correct order");
+	t.is(setFrameworkResolutionSpy.callCount, 1, "Framework resolution stored once");
+	t.deepEqual(setFrameworkResolutionSpy.getCall(0).args, [{
+		name: "SAPUI5", version: "1.75.0", workspaceProjectNames: []
+	}], "Framework resolution stored with expected args");
 });
 
 test.serial("enrichProjectGraph: without framework configuration", async (t) => {
@@ -190,12 +202,14 @@ test.serial("enrichProjectGraph: without framework configuration", async (t) => 
 	const provider = new DependencyTreeProvider({dependencyTree});
 	const projectGraph = await projectGraphBuilder(provider);
 
+	const setFrameworkResolutionSpy = t.context.sinon.spy(projectGraph, "setFrameworkResolution");
 	await ui5Framework.enrichProjectGraph(projectGraph);
 	t.is(projectGraph.getSize(), 1, "Project graph should remain unchanged");
 	t.is(log.verbose.callCount, 1);
 	t.deepEqual(log.verbose.getCall(0).args, [
 		"Root project application.a has no framework configuration. Nothing to do here"
 	]);
+	t.is(setFrameworkResolutionSpy.callCount, 0, "No framework resolution stored");
 });
 
 test.serial("enrichProjectGraph SNAPSHOT", async (t) => {
@@ -238,6 +252,7 @@ test.serial("enrichProjectGraph SNAPSHOT", async (t) => {
 	const provider = new DependencyTreeProvider({dependencyTree});
 	const projectGraph = await projectGraphBuilder(provider);
 
+	const setFrameworkResolutionSpy = t.context.sinon.spy(projectGraph, "setFrameworkResolution");
 	await ui5Framework.enrichProjectGraph(projectGraph, {
 		cacheMode: CacheMode.Force
 	});
@@ -286,6 +301,10 @@ test.serial("enrichProjectGraph SNAPSHOT", async (t) => {
 	t.deepEqual(callbackCalls, [
 		"application.a"
 	], "Traversed graph in correct order");
+	t.is(setFrameworkResolutionSpy.callCount, 1, "Framework resolution stored once");
+	t.deepEqual(setFrameworkResolutionSpy.getCall(0).args, [{
+		name: "SAPUI5", version: "1.75.0-SNAPSHOT", workspaceProjectNames: []
+	}], "Framework resolution stored with expected args");
 });
 
 test.serial("enrichProjectGraph: With versionOverride", async (t) => {
@@ -331,6 +350,7 @@ test.serial("enrichProjectGraph: With versionOverride", async (t) => {
 	const provider = new DependencyTreeProvider({dependencyTree});
 	const projectGraph = await projectGraphBuilder(provider);
 
+	const setFrameworkResolutionSpy = t.context.sinon.spy(projectGraph, "setFrameworkResolution");
 	await ui5Framework.enrichProjectGraph(projectGraph, {versionOverride: "1.99"});
 
 	t.is(Sapui5ResolverResolveVersionStub.callCount, 1);
@@ -347,6 +367,10 @@ test.serial("enrichProjectGraph: With versionOverride", async (t) => {
 		ui5DataDir: undefined,
 		providedLibraryMetadata: undefined
 	}], "Sapui5Resolver#constructor should be called with expected args");
+	t.is(setFrameworkResolutionSpy.callCount, 1, "Framework resolution stored once");
+	t.deepEqual(setFrameworkResolutionSpy.getCall(0).args, [{
+		name: "SAPUI5", version: "1.99.9", workspaceProjectNames: []
+	}], "Framework resolution stored with expected args");
 });
 
 test.serial("enrichProjectGraph: With versionOverride containing snapshot version", async (t) => {
@@ -393,6 +417,7 @@ test.serial("enrichProjectGraph: With versionOverride containing snapshot versio
 	const provider = new DependencyTreeProvider({dependencyTree});
 	const projectGraph = await projectGraphBuilder(provider);
 
+	const setFrameworkResolutionSpy = t.context.sinon.spy(projectGraph, "setFrameworkResolution");
 	await ui5Framework.enrichProjectGraph(projectGraph, {versionOverride: "1.99-SNAPSHOT"});
 
 	t.is(Sapui5MavenSnapshotResolverResolveVersionStub.callCount, 1);
@@ -410,6 +435,10 @@ test.serial("enrichProjectGraph: With versionOverride containing snapshot versio
 		ui5DataDir: undefined,
 		providedLibraryMetadata: undefined
 	}], "Sapui5Resolver#constructor should be called with expected args");
+	t.is(setFrameworkResolutionSpy.callCount, 1, "Framework resolution stored once");
+	t.deepEqual(setFrameworkResolutionSpy.getCall(0).args, [{
+		name: "SAPUI5", version: "1.99.9-SNAPSHOT", workspaceProjectNames: []
+	}], "Framework resolution stored with expected args");
 });
 
 test.serial("enrichProjectGraph: With versionOverride containing latest-snapshot", async (t) => {
@@ -456,6 +485,7 @@ test.serial("enrichProjectGraph: With versionOverride containing latest-snapshot
 	const provider = new DependencyTreeProvider({dependencyTree});
 	const projectGraph = await projectGraphBuilder(provider);
 
+	const setFrameworkResolutionSpy = t.context.sinon.spy(projectGraph, "setFrameworkResolution");
 	await ui5Framework.enrichProjectGraph(projectGraph, {versionOverride: "latest-snapshot"});
 
 	t.is(Sapui5MavenSnapshotResolverResolveVersionStub.callCount, 1);
@@ -473,6 +503,10 @@ test.serial("enrichProjectGraph: With versionOverride containing latest-snapshot
 		ui5DataDir: undefined,
 		providedLibraryMetadata: undefined
 	}], "Sapui5Resolver#constructor should be called with expected args");
+	t.is(setFrameworkResolutionSpy.callCount, 1, "Framework resolution stored once");
+	t.deepEqual(setFrameworkResolutionSpy.getCall(0).args, [{
+		name: "SAPUI5", version: "1.99.9-SNAPSHOT", workspaceProjectNames: []
+	}], "Framework resolution stored with expected args");
 });
 
 test.serial("enrichProjectGraph shouldn't throw when no framework version and no libraries are provided", async (t) => {
@@ -497,6 +531,7 @@ test.serial("enrichProjectGraph shouldn't throw when no framework version and no
 	const projectGraph = await projectGraphBuilder(provider);
 
 	// Framework override is fine, even if no framework version is configured
+	const setFrameworkResolutionSpy = t.context.sinon.spy(projectGraph, "setFrameworkResolution");
 	await ui5Framework.enrichProjectGraph(projectGraph, {
 		versionOverride: "1.75.0"
 	});
@@ -511,6 +546,7 @@ test.serial("enrichProjectGraph shouldn't throw when no framework version and no
 	t.deepEqual(log.verbose.getCall(1).args, [
 		"No SAPUI5 libraries referenced in project application.a or in any of its dependencies"
 	]);
+	t.is(setFrameworkResolutionSpy.callCount, 0, "No framework resolution stored");
 });
 
 test.serial("enrichProjectGraph should skip framework project without version", async (t) => {
@@ -533,8 +569,10 @@ test.serial("enrichProjectGraph should skip framework project without version", 
 	const provider = new DependencyTreeProvider({dependencyTree});
 	const projectGraph = await projectGraphBuilder(provider);
 
+	const setFrameworkResolutionSpy = t.context.sinon.spy(projectGraph, "setFrameworkResolution");
 	await ui5Framework.enrichProjectGraph(projectGraph);
 	t.is(projectGraph.getSize(), 1, "Project graph should remain unchanged");
+	t.is(setFrameworkResolutionSpy.callCount, 0, "No framework resolution stored");
 });
 
 test.serial("enrichProjectGraph should resolve framework project with version and framework config", async (t) => {
@@ -621,6 +659,7 @@ test.serial("enrichProjectGraph should resolve framework project with version an
 	const provider = new DependencyTreeProvider({dependencyTree});
 	const projectGraph = await projectGraphBuilder(provider);
 
+	const setFrameworkResolutionSpy = t.context.sinon.spy(projectGraph, "setFrameworkResolution");
 	await ui5Framework.enrichProjectGraph(projectGraph);
 	t.is(projectGraph.getSize(), 3, "Project graph should remain unchanged");
 
@@ -633,6 +672,10 @@ test.serial("enrichProjectGraph should resolve framework project with version an
 		ui5DataDir: undefined,
 		providedLibraryMetadata: undefined
 	}], "Sapui5Resolver#constructor should be called with expected args");
+	t.is(setFrameworkResolutionSpy.callCount, 1, "Framework resolution stored once");
+	t.deepEqual(setFrameworkResolutionSpy.getCall(0).args, [{
+		name: "SAPUI5", version: "1.2.3", workspaceProjectNames: []
+	}], "Framework resolution stored with expected args");
 });
 
 test.serial("enrichProjectGraph should resolve framework project " +
@@ -720,6 +763,7 @@ test.serial("enrichProjectGraph should resolve framework project " +
 	const provider = new DependencyTreeProvider({dependencyTree});
 	const projectGraph = await projectGraphBuilder(provider);
 
+	const setFrameworkResolutionSpy = t.context.sinon.spy(projectGraph, "setFrameworkResolution");
 	await ui5Framework.enrichProjectGraph(projectGraph, {versionOverride: "3.4.5"});
 	t.is(projectGraph.getSize(), 3, "Project graph should remain unchanged");
 
@@ -738,6 +782,10 @@ test.serial("enrichProjectGraph should resolve framework project " +
 		ui5DataDir: undefined,
 		providedLibraryMetadata: undefined
 	}], "Sapui5Resolver#constructor should be called with expected args");
+	t.is(setFrameworkResolutionSpy.callCount, 1, "Framework resolution stored once");
+	t.deepEqual(setFrameworkResolutionSpy.getCall(0).args, [{
+		name: "SAPUI5", version: "1.99.9", workspaceProjectNames: []
+	}], "Framework resolution stored with expected args");
 });
 
 test.serial("enrichProjectGraph should skip framework project when all dependencies are in graph", async (t) => {
@@ -776,8 +824,10 @@ test.serial("enrichProjectGraph should skip framework project when all dependenc
 	const provider = new DependencyTreeProvider({dependencyTree});
 	const projectGraph = await projectGraphBuilder(provider);
 
+	const setFrameworkResolutionSpy = t.context.sinon.spy(projectGraph, "setFrameworkResolution");
 	await ui5Framework.enrichProjectGraph(projectGraph);
 	t.is(projectGraph.getSize(), 2, "Project graph should remain unchanged");
+	t.is(setFrameworkResolutionSpy.callCount, 0, "No framework resolution stored");
 });
 
 test.serial("enrichProjectGraph should throw for framework project with dependency missing in graph", async (t) => {
@@ -865,8 +915,10 @@ test.serial("enrichProjectGraph should ignore root project without framework con
 	const provider = new DependencyTreeProvider({dependencyTree});
 	const projectGraph = await projectGraphBuilder(provider);
 
+	const setFrameworkResolutionSpy = t.context.sinon.spy(projectGraph, "setFrameworkResolution");
 	await ui5Framework.enrichProjectGraph(projectGraph);
 	t.is(projectGraph.getSize(), 1, "Project graph should remain unchanged");
+	t.is(setFrameworkResolutionSpy.callCount, 0, "No framework resolution stored");
 });
 
 test.serial("enrichProjectGraph should throw error when projectGraph contains a framework library project " +
@@ -974,7 +1026,7 @@ test.serial("enrichProjectGraph should use framework library metadata from works
 		getName: sinon.stub().resolves("default")
 	};
 
-	const workspaceFrameworkLibraryMetadata = {};
+	const workspaceFrameworkLibraryMetadata = {lib1: {}};
 	const libraryMetadata = {};
 
 	sinon.stub(utils, "getWorkspaceFrameworkLibraryMetadata").resolves(workspaceFrameworkLibraryMetadata);
@@ -993,6 +1045,7 @@ test.serial("enrichProjectGraph should use framework library metadata from works
 	const provider = new DependencyTreeProvider({dependencyTree});
 	const projectGraph = await projectGraphBuilder(provider, {workspace});
 
+	const setFrameworkResolutionSpy = t.context.sinon.spy(projectGraph, "setFrameworkResolution");
 	await ui5Framework.enrichProjectGraph(projectGraph, {workspace});
 
 	t.is(Sapui5ResolverStub.callCount, 1, "Sapui5Resolver#constructor should be called once");
@@ -1004,6 +1057,10 @@ test.serial("enrichProjectGraph should use framework library metadata from works
 		providedLibraryMetadata: workspaceFrameworkLibraryMetadata
 	}], "Sapui5Resolver#constructor should be called with expected args");
 	t.is(Sapui5ResolverStub.getCall(0).args[0].providedLibraryMetadata, workspaceFrameworkLibraryMetadata);
+	t.is(setFrameworkResolutionSpy.callCount, 1, "Framework resolution stored once");
+	t.deepEqual(setFrameworkResolutionSpy.getCall(0).args, [{
+		name: "SAPUI5", version: "1.111.1", workspaceProjectNames: ["lib1"]
+	}], "Framework resolution stored with expected args");
 });
 
 test.serial("enrichProjectGraph should allow omitting framework version in case " +
@@ -1052,6 +1109,7 @@ test.serial("enrichProjectGraph should allow omitting framework version in case 
 	const provider = new DependencyTreeProvider({dependencyTree});
 	const projectGraph = await projectGraphBuilder(provider, {workspace});
 
+	const setFrameworkResolutionSpy = t.context.sinon.spy(projectGraph, "setFrameworkResolution");
 	await ui5Framework.enrichProjectGraph(projectGraph, {workspace});
 
 	t.is(Sapui5ResolverStub.callCount, 1, "Sapui5Resolver#constructor should be called once");
@@ -1063,6 +1121,104 @@ test.serial("enrichProjectGraph should allow omitting framework version in case 
 		providedLibraryMetadata: workspaceFrameworkLibraryMetadata
 	}], "Sapui5Resolver#constructor should be called with expected args");
 	t.is(Sapui5ResolverStub.getCall(0).args[0].providedLibraryMetadata, workspaceFrameworkLibraryMetadata);
+	t.is(setFrameworkResolutionSpy.callCount, 1, "Framework resolution stored once");
+	t.deepEqual(setFrameworkResolutionSpy.getCall(0).args, [{
+		name: "SAPUI5", version: undefined, workspaceProjectNames: []
+	}], "Framework resolution stored with expected args");
+});
+
+async function enrichWithFakeFrameworkProject(t, {
+	frameworkName, frameworkVersion, libraryName, libraryId, libraryVersion, workspaceLibraryMetadata
+}) {
+	const {sinon, ui5Framework, utils, Openui5ResolverInstallStub, Sapui5ResolverInstallStub} = t.context;
+	const dependencyTree = {
+		id: "application.a",
+		version: "1.2.3",
+		path: applicationAPath,
+		configuration: {
+			specVersion: "2.0",
+			type: "application",
+			metadata: {name: "application.a"},
+			framework: {
+				name: frameworkName,
+				version: frameworkVersion,
+				libraries: [{name: libraryName}]
+			}
+		}
+	};
+	Openui5ResolverInstallStub.resolves({libraryMetadata: {}});
+	Sapui5ResolverInstallStub.resolves({libraryMetadata: {}});
+	const workspace = workspaceLibraryMetadata ? {getName: sinon.stub().resolves("default")} : undefined;
+	if (workspace) {
+		sinon.stub(utils, "getWorkspaceFrameworkLibraryMetadata").resolves(workspaceLibraryMetadata);
+	}
+	sinon.stub(utils, "ProjectProcessor").callsFake(({graph}) => ({
+		async addProjectToGraph() {
+			graph.addProject(await Specification.create({
+				id: libraryId,
+				version: libraryVersion,
+				modulePath: libraryEPath,
+				configuration: {
+					specVersion: "3.1",
+					kind: "project",
+					type: "library",
+					metadata: {name: libraryName}
+				}
+			}));
+		}
+	}));
+
+	const provider = new DependencyTreeProvider({dependencyTree});
+	const projectGraph = await projectGraphBuilder(provider, {workspace});
+	await ui5Framework.enrichProjectGraph(projectGraph, {workspace});
+	return projectGraph;
+}
+
+test.serial("enrichProjectGraph: OpenUI5 with workspace-linked sap.ui.core reports core version", async (t) => {
+	const projectGraph = await enrichWithFakeFrameworkProject(t, {
+		frameworkName: "OpenUI5",
+		frameworkVersion: "1.136.0",
+		libraryName: "sap.ui.core",
+		libraryId: "@openui5/sap.ui.core",
+		libraryVersion: "1.129.1",
+		workspaceLibraryMetadata: {"sap.ui.core": {}}
+	});
+	t.deepEqual(projectGraph.getResolvedFrameworkInfo(), {name: "OpenUI5", version: "1.129.1"});
+});
+
+test.serial("enrichProjectGraph: OpenUI5 without sap.ui.core reports configured version", async (t) => {
+	const projectGraph = await enrichWithFakeFrameworkProject(t, {
+		frameworkName: "OpenUI5",
+		frameworkVersion: "1.136.0",
+		libraryName: "sap.m",
+		libraryId: "@openui5/sap.m",
+		libraryVersion: "1.136.0"
+	});
+	t.deepEqual(projectGraph.getResolvedFrameworkInfo(), {name: "OpenUI5", version: "1.136.0"});
+});
+
+test.serial("enrichProjectGraph: SAPUI5 consuming a workspace library reports no version", async (t) => {
+	const projectGraph = await enrichWithFakeFrameworkProject(t, {
+		frameworkName: "SAPUI5",
+		frameworkVersion: "1.136.0",
+		libraryName: "sap.m",
+		libraryId: "@openui5/sap.m",
+		libraryVersion: "1.137.0-SNAPSHOT",
+		workspaceLibraryMetadata: {"sap.m": {}}
+	});
+	t.deepEqual(projectGraph.getResolvedFrameworkInfo(), {name: "SAPUI5", version: ""});
+});
+
+test.serial("enrichProjectGraph: SAPUI5 with only unused workspace libraries keeps version", async (t) => {
+	const projectGraph = await enrichWithFakeFrameworkProject(t, {
+		frameworkName: "SAPUI5",
+		frameworkVersion: "1.136.0",
+		libraryName: "sap.m",
+		libraryId: "@openui5/sap.m",
+		libraryVersion: "1.136.0",
+		workspaceLibraryMetadata: {"sap.ui.layout": {}}
+	});
+	t.deepEqual(projectGraph.getResolvedFrameworkInfo(), {name: "SAPUI5", version: "1.136.0"});
 });
 
 test.serial("enrichProjectGraph should use UI5 data dir from env var", async (t) => {
