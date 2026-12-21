@@ -59,3 +59,6 @@ updates:
     # This project currently supports Node v20 and test matrix still runs on it.
     - dependency-name: "esmock"
       update-types: ["version-update:semver-major"]
+    # globby v17 requires Node >=22
+    - dependency-name: "globby"
+      update-types: ["version-update:semver-major"]
